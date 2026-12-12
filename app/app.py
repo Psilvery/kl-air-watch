@@ -13,7 +13,8 @@ import pandas as pd
 import streamlit as st
 
 import predictor
-from config import CATEGORIES, POLLUTANT_LABEL, SITE_NAME, STYLE, WEATHER_FILE, category_of
+from config import (CATEGORIES, FEATURE_IMPORTANCE_FILE, MODEL_COMPARISON_FILE, N_TEST_DAYS_BASELINE,
+                    POLLUTANT_LABEL, SITE_NAME, STYLE, WEATHER_FILE, category_of)
 from data_loader import daily_summary, load_hourly
 
 st.set_page_config(page_title="KL Air Watch", page_icon="🌫️", layout="wide")
@@ -72,7 +73,7 @@ st.caption(f"Air Pollutant Index (API) outlook for {SITE_NAME} · data {first:%d
            "WQD7001 Group 7. Constructed API from Open-Meteo CAMS data — not official DOE readings.")
 
 tabs = st.tabs(["Tomorrow's outlook", "Recent air quality", "Daily pattern",
-                "Back-test a day", "Weather", "Health guide & data"])
+                "Back-test a day", "Weather", "Model performance", "Health guide & data"])
 
 # ------------------------------------------------------------------ 1. outlook
 with tabs[0]:
@@ -177,8 +178,85 @@ with tabs[4]:
     else:
         st.write("TODO: weather charts")
 
-# ------------------------------------------------------------------ 6. guide
+# ------------------------------------------------------------------ 6. model performance
+METRIC_LABELS = {"MAE": "MAE (lower is better)", "RMSE": "RMSE (lower is better)",
+                 "R2": "R² (higher is better)", "category_accuracy": "DOE category accuracy, % (higher is better)",
+                 "vu_recall": "Very Unhealthy days caught, % (higher is better)"}
+
+
+def baseline_scores(daily: pd.DataFrame, n_test: int) -> dict:
+    """Naive baseline on the last n_test days: tomorrow's max API = today's max API."""
+    t = pd.DataFrame({"actual": daily["api_max"], "pred": daily["api_max"].shift(1)}).dropna().iloc[-n_test:]
+    e = t["pred"] - t["actual"]
+    cat_a = [category_of(v)[0] for v in t["actual"]]
+    cat_p = [category_of(v)[0] for v in t["pred"]]
+    vu = t["actual"] > 200
+    return {
+        "window": (t.index.min(), t.index.max()),
+        "MAE": e.abs().mean(), "RMSE": float(np.sqrt((e ** 2).mean())),
+        "R2": 1 - (e ** 2).sum() / ((t["actual"] - t["actual"].mean()) ** 2).sum(),
+        "category_accuracy": float(np.mean([a == p for a, p in zip(cat_a, cat_p)]) * 100),
+        "vu_recall": float(((t["pred"] > 200) & vu).sum() / max(vu.sum(), 1) * 100),
+        "n_vu": int(vu.sum()), "table": t,
+    }
+
+
 with tabs[5]:
+    if MODEL_COMPARISON_FILE.exists():
+        mc = pd.read_csv(MODEL_COMPARISON_FILE)
+        st.subheader("Model comparison on the test period")
+        st.dataframe(mc.round(2), hide_index=True, use_container_width=True)
+
+        metrics = [m for m in METRIC_LABELS if m in mc.columns]
+        pick_m = st.selectbox("Compare models by", metrics, format_func=lambda m: METRIC_LABELS[m])
+        has_fs = "feature_set" in mc.columns and mc["feature_set"].nunique() > 1
+        fig, ax = plt.subplots(figsize=(9, 0.5 * len(mc) + 1.2))
+        lab = mc["model"] + ((" · " + mc["feature_set"]) if has_fs else "")
+        colors = [STYLE["primary"] if fs == "air_weather" else "#8fb8ec"
+                  for fs in (mc["feature_set"] if has_fs else [None] * len(mc))]
+        ax.barh(lab, mc[pick_m], color=colors, height=0.6)
+        for i, v in enumerate(mc[pick_m]):
+            ax.text(v, i, f" {v:.1f}", va="center", fontsize=9)
+        ax.invert_yaxis(); ax.grid(axis="y", visible=False)
+        ax.set_xlabel(METRIC_LABELS[pick_m]); fig.tight_layout(); st.pyplot(fig)
+
+        if has_fs:
+            st.subheader("Does weather help?")
+            piv = mc.pivot_table(index="model", columns="feature_set", values=pick_m)
+            st.dataframe(piv.round(2), use_container_width=True)
+            st.caption("Same models trained with and without the weather features.")
+
+        if FEATURE_IMPORTANCE_FILE.exists():
+            fi = pd.read_csv(FEATURE_IMPORTANCE_FILE).sort_values("importance", ascending=False).head(12)
+            st.subheader("What drives the forecast?")
+            fig, ax = plt.subplots(figsize=(8, 0.4 * len(fi) + 1))
+            ax.barh(fi["feature"][::-1], fi["importance"][::-1], color=STYLE["primary"], height=0.6)
+            ax.grid(axis="y", visible=False); ax.set_xlabel("Importance")
+            fig.tight_layout(); st.pyplot(fig)
+    else:
+        st.info("Model results from the modelling team are not available yet. "
+                "Below is the naive baseline every model must beat, computed from the real data.")
+
+    b = baseline_scores(d, N_TEST_DAYS_BASELINE)
+    st.subheader("Reference: naive baseline (tomorrow's max API = today's)")
+    st.caption(f"Test period {b['window'][0]:%d %b} – {b['window'][1]:%d %b %Y} "
+               f"({N_TEST_DAYS_BASELINE} days, {b['n_vu']} Very Unhealthy days).")
+    c = st.columns(4)
+    c[0].metric("MAE", f"{b['MAE']:.1f}")
+    c[1].metric("RMSE", f"{b['RMSE']:.1f}")
+    c[2].metric("Category accuracy", f"{b['category_accuracy']:.0f}%")
+    c[3].metric("VU days caught", f"{b['vu_recall']:.0f}%")
+    bt_tab = b["table"]
+    fig, ax = plt.subplots(figsize=(11, 3.6))
+    category_bands(ax)
+    ax.plot(bt_tab.index, bt_tab["actual"], color=STYLE["actual"], lw=2, marker="o", ms=4, label="Actual daily max")
+    ax.plot(bt_tab.index, bt_tab["pred"], color=STYLE["secondary"], lw=1.6, marker="o", ms=4, label="Naive forecast")
+    ax.set_ylabel("API"); ax.legend(frameon=False, loc="lower left", ncol=2)
+    ax.set_title("Naive baseline on the test period", loc="left")
+    fig.autofmt_xdate(); fig.tight_layout(); st.pyplot(fig)
+
+# ------------------------------------------------------------------ 7. guide
+with tabs[6]:
     st.subheader("DOE API categories and what to do")
     lo = 0
     for upper, lab, colour, advice in CATEGORIES:

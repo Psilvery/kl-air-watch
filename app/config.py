@@ -15,6 +15,12 @@ HOURLY_FILE = DATA_DIR / "hourly_complete_myt_days.csv"
 # Future source from M1 (air + weather merged). Leave None until it exists.
 WEATHER_FILE = None  # e.g. DATA_DIR / "hourly_model_table.csv"
 
+# Model results from M2 / M3 (see data/model_results/README.md for the format)
+RESULTS_DIR = DATA_DIR / "model_results"
+MODEL_COMPARISON_FILE = RESULTS_DIR / "model_comparison.csv"
+FEATURE_IMPORTANCE_FILE = RESULTS_DIR / "feature_importance.csv"
+N_TEST_DAYS_BASELINE = 28  # test window used for the placeholder baseline
+
 # Column mapping (logical name -> column in the CSV)
 COL = {
     "time": "time_myt",     # local time, Asia/Kuala_Lumpur
