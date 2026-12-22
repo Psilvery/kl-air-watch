@@ -1,7 +1,0 @@
-Model,MAE_when_actual_over_200,Mean_error_when_actual_over_200,High_cases_caught,High_cases,False_alerts
-OLS,17.04,-15.56,15,76,5
-Ridge,21.06,-21.02,1,76,0
-Lasso,16.07,-16.06,4,76,0
-Random Forest,14.26,-13.6,14,76,0
-XGBoost,12.27,-12.06,19,76,2
-Persistence (baseline),21.22,-18.08,29,76,47
