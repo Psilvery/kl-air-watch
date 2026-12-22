@@ -1,6 +1,7 @@
 [theme]
+# colours of M4's EDA slides: navy, white, light blue-grey
 base = "light"
-primaryColor = "#257de0"
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f3f6fb"
-textColor = "#191919"
+primaryColor = "#0F4662"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EDF2F5"
+textColor = "#17313E"
