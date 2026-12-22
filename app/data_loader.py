@@ -5,7 +5,12 @@ from config import COL, HOURLY_FILE, category_of
 
 
 def load_hourly(path=HOURLY_FILE) -> pd.DataFrame:
-    df = pd.read_csv(path)
+    return prepare(pd.read_csv(path))
+
+
+def prepare(df: pd.DataFrame) -> pd.DataFrame:
+    """Add the helper columns the pages use (time, date, hour) to any hourly table."""
+    df = df.copy()
     df["time"] = pd.to_datetime(df[COL["time"]])
     df = df.sort_values("time").reset_index(drop=True)
     df["date"] = df["time"].dt.normalize()
@@ -15,14 +20,16 @@ def load_hourly(path=HOURLY_FILE) -> pd.DataFrame:
     return df
 
 
-def daily_summary(h: pd.DataFrame) -> pd.DataFrame:
-    g = h.groupby("date")
-    d = pd.DataFrame({
-        "api_max": g["api"].max(),
-        "api_mean": g["api"].mean(),
-        "peak_hour": h.loc[g["api"].idxmax(), ["date", "hour"]].set_index("date")["hour"],
-        "dominant_at_peak": h.loc[g["api"].idxmax(), ["date", "dominant"]].set_index("date")["dominant"],
-        "hours_unhealthy": g["api"].apply(lambda s: int((s > 100).sum())),
+def daily_summary(hourly: pd.DataFrame) -> pd.DataFrame:
+    """One row per day: highest and mean API, the hour of the peak and the pollutant behind it."""
+    by_day = hourly.groupby("date")
+    peak_rows = hourly.loc[by_day["api"].idxmax()].set_index("date")    # the hour with the highest API each day
+    daily = pd.DataFrame({
+        "api_max": by_day["api"].max(),
+        "api_mean": by_day["api"].mean(),
+        "peak_hour": peak_rows["hour"],
+        "dominant_at_peak": peak_rows["dominant"],
+        "hours_unhealthy": (hourly["api"] > 100).groupby(hourly["date"]).sum().astype(int),
     })
-    d["category"] = [category_of(v)[0] for v in d["api_max"]]
-    return d
+    daily["category"] = [category_of(value)[0] for value in daily["api_max"]]
+    return daily
