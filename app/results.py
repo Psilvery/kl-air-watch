@@ -43,8 +43,8 @@ def load_test_predictions():
     df = _read(TEST_PREDICTIONS_FILE)
     if df is None:
         return None
-    # all times are Malaysia times; an earlier M3 file wrote them as "2026-10-17T09:00:00Z" (a wrong UTC mark),
-    # so any "T" or "Z" is removed before reading
+    # all times are Malaysia times; any "T" or "Z" in the text is removed first, so "2026-10-17T09:00:00Z"
+    # and "2026-10-17 09:00:00" are read as the same Malaysia time
     df["time"] = pd.to_datetime(df["time"].astype(str).str.replace("Z", "").str.replace("T", " "))
     return df.sort_values("time").reset_index(drop=True)
 

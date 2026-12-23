@@ -9,7 +9,7 @@ Models: Ridge regression (M2) is the main model, XGBoost (M3) is the high-pollut
         and the persistence baseline (highest API in the past 24 hours) is shown for comparison.
         Test-period results of all models come from the modelling team (data/model_results/).
 
-The app has seven pages (tabs). Each page is one block below, marked with a line of "=".
+The app has six pages (tabs). Each page is one block below, marked with a line of "=".
 """
 import matplotlib
 
@@ -192,7 +192,7 @@ st.title("KL Air Watch")
 st.caption(f"Air Pollutant Index (API) outlook for {SITE_NAME} · data {first:%d %b} – {last:%d %b %Y} · "
            "WQD7001 Group 7. Constructed API from Open-Meteo CAMS data — not official DOE readings.")
 
-tabs = st.tabs(["Next 24 hours", "Recent air quality", "Daily pattern",
+tabs = st.tabs(["Next 24 hours", f"Air quality, {first:%b}–{last:%b}",
                 "Back-test", "Weather", "Model performance", "Health guide & data"])
 
 
@@ -291,9 +291,9 @@ with tabs[0]:
     check = predictor.daily_check(table)
 
     show_forecast(forecast, "Highest API expected in the next 24 hours")
+    recent_record_warning(check, forecast)       # right under the category card
     st.markdown("**All models for the same 24 hours**")
     forecast_table(forecast)
-    recent_record_warning(check, forecast)
 
     # chart: the past 48 hours, then one line per model over the next 24 hours
     past_48h = table[table["time"] > forecast["issued_at"] - pd.Timedelta(hours=48)]
@@ -319,7 +319,7 @@ with tabs[0]:
     fig.tight_layout()
     show_fig(fig)
 
-    # advice from the typical day in the study data (page 3), not from the forecast
+    # advice from the typical day in the study data (page 2), not from the forecast
     hourly_average = hourly.groupby("hour")["api"].mean()
     share_15_19, most_common_hour = peak_timing(daily)
     ozone_days = (daily["dominant_at_peak"] == "o3").mean() * 100
@@ -338,7 +338,15 @@ with tabs[0]:
         model_names = [column for column in check.columns if column not in ("date", "actual")]
         metric_cols = st.columns(len(model_names))
         for col, name in zip(metric_cols, model_names):
-            col.metric(f"{name}: average error", f"{mean_absolute_error(check[name], check['actual']):.1f}")
+            col.metric(f"{name}: average error ({len(check)} days)",
+                       f"{mean_absolute_error(check[name], check['actual']):.1f}")
+        note = (f"Each forecast was made at 23:00 the evening before, from the data up to that hour only. Average "
+                f"error = the average gap between the forecast and the day's actual highest API, over all "
+                f"{len(check)} days in the chart.")
+        if len(check) > 7:
+            note += (" The yellow note near the top of the page (shown only when the main model is doing worse "
+                     "than the baseline) uses the last 7 days only, so its numbers differ.")
+        st.caption(note)
 
         fig, ax = plt.subplots(figsize=(11, 3.8))
         category_bands(ax)
@@ -358,13 +366,6 @@ with tabs[0]:
         time_axis(ax, hours=False)
         fig.tight_layout()
         show_fig(fig)
-
-        shown = check.copy()
-        shown["date"] = pd.to_datetime(shown["date"]).dt.strftime("%a %d %b")
-        st.dataframe(shown.round(0), hide_index=True, use_container_width=True)
-        st.caption("Each forecast uses only data up to 23:00 of the previous day, so the app can recompute it from "
-                   "the downloaded history at any time; nothing needs to be stored. Average error = mean absolute "
-                   "error in API points over the days shown.")
 
     # upload: the same forecast for a table supplied by the user
     with st.expander("Try it with your own data"):
@@ -396,30 +397,32 @@ with tabs[0]:
                         st.error(str(error))
 
 
-# =============================================================================== page 2: recent air quality
+# =============================================================================== page 2: air quality in the study period
 with tabs[1]:
-    n_days = st.slider("Show the last N days", 14, len(daily), len(daily))   # starts with all days
-    shown_days = daily.iloc[-n_days:]
+    page_message("PM2.5 sets the typical level. Ozone sets the peak.")
+
+    # ---------- day by day
+    st.subheader("Day by day")
 
     # headline cards, in the style of M4's slides
-    n_unhealthy = int((shown_days["api_max"] > UNHEALTHY_FROM).sum())
-    worst_date = shown_days["api_max"].idxmax()
-    worst = shown_days.loc[worst_date]
+    n_unhealthy = int((daily["api_max"] > UNHEALTHY_FROM).sum())
+    worst_date = daily["api_max"].idxmax()
+    worst = daily.loc[worst_date]
     col1, col2 = st.columns(2)
-    card("Health burden", f"{n_unhealthy} of {len(shown_days)} days",
+    card("Health burden", f"{n_unhealthy} of {len(daily)} days",
          f"reached Unhealthy or above (highest API of the day above {UNHEALTHY_FROM})", tone="mid", where=col1)
     card("Worst day", f"API {worst['api_max']:.0f} on {worst_date:%a %d %b}",
          f"{worst['category']}, peak at {int(worst['peak_hour']):02d}:00, set by "
          f"{POLLUTANT_LABEL.get(worst['dominant_at_peak'], worst['dominant_at_peak'])}", where=col2)
 
     dot_colours = []
-    for value in shown_days["api_max"]:
+    for value in daily["api_max"]:
         dot_colours.append(category_of(value)[1])
     fig, ax = plt.subplots(figsize=(11, 4))
     category_bands(ax)
-    ax.plot(shown_days.index, shown_days["api_mean"], color=LIGHT_LINE, lw=1.6, label="Daily mean")
-    ax.plot(shown_days.index, shown_days["api_max"], color=STYLE["actual"], lw=1.4, label="Daily max")
-    ax.scatter(shown_days.index, shown_days["api_max"], c=dot_colours, s=36, zorder=3, edgecolor="white", linewidth=1)
+    ax.plot(daily.index, daily["api_mean"], color=LIGHT_LINE, lw=1.6, label="Daily mean")
+    ax.plot(daily.index, daily["api_max"], color=STYLE["actual"], lw=1.4, label="Daily max")
+    ax.scatter(daily.index, daily["api_max"], c=dot_colours, s=36, zorder=3, edgecolor="white", linewidth=1)
     for _upper, label, colour, _advice in CATEGORIES[:4]:      # legend entries for the dot colours
         ax.scatter([], [], color=colour, s=36, edgecolor="white", label=f"{label} day")
     ax.set_ylabel("API")
@@ -429,27 +432,15 @@ with tabs[1]:
     fig.tight_layout()
     show_fig(fig)
 
-    counts = shown_days["category"].value_counts()
+    counts = daily["category"].value_counts()
     cols = st.columns(4)
     for col, (_upper, label, _colour, _advice) in zip(cols, CATEGORIES[:4]):
         n = int(counts.get(label, 0))
         col.metric(f"{label} days", n)
-        col.caption(f"{n / len(shown_days) * 100:.0f}% of the period")
+        col.caption(f"{n / len(daily) * 100:.0f}% of the {len(daily)} days")
 
-    worst = shown_days.sort_values("api_max", ascending=False).head(5)
-    st.markdown("**Worst days in this period**")
-    st.dataframe(pd.DataFrame({
-        "Date": worst.index.strftime("%a %d %b"),
-        "Max API": worst["api_max"].round(0).astype(int),
-        "Category": worst["category"],
-        "Peak hour": [f"{hour:02d}:00" for hour in worst["peak_hour"]],
-        "Main pollutant": [POLLUTANT_LABEL.get(code, code) for code in worst["dominant_at_peak"]],
-    }), hide_index=True, use_container_width=True)
-
-
-# =============================================================================== page 3: daily pattern
-with tabs[2]:
-    page_message("PM2.5 sets the typical level. Ozone sets the peak.")
+    # ---------- a typical day
+    st.subheader("A typical day")
     by_hour = hourly.groupby("hour")["api"]
     profile = pd.DataFrame({"mean": by_hour.mean(), "p90": by_hour.quantile(0.9)})
 
@@ -462,7 +453,7 @@ with tabs[2]:
     ax.set_xticks(range(0, 24, 2))
     ax.set_xlabel("Hour of day (MYT)")
     ax.set_ylabel("API")
-    ax.set_title("A typical day: average hourly API", loc="left")
+    ax.set_title("Average hourly API over all days", loc="left")
     ax.legend(frameon=False, loc="upper left")
     fig.tight_layout()
     show_fig(fig)
@@ -478,37 +469,26 @@ with tabs[2]:
     card("Peak timing", f"{share_15_19:.1f}% of peaks, 15:00–19:00",
          f"most often at {most_common_hour:02d}:00", where=col3)
 
-    # which pollutant sets the API: PM2.5 most of the time, ozone at the daily peak
+    # ---------- which pollutant sets the API: PM2.5 most of the time, ozone at the daily peak
     st.subheader("Which pollutant sets the API?")
     pm25_hours = (hourly["dominant"] == "pm25").mean() * 100
+    ozone_hours = (hourly["dominant"] == "o3").mean() * 100
     ozone_peak_days = int((daily["dominant_at_peak"] == "o3").sum())
     very_unhealthy_days = daily[daily["api_max"] > HIGH_API_THRESHOLD]
     ozone_very_unhealthy = int((very_unhealthy_days["dominant_at_peak"] == "o3").sum())
     col1, col2, col3 = st.columns(3)
-    card("Typical level", f"{pm25_hours:.1f}% of hours", "PM2.5 gives the highest sub-index", where=col1)
+    card("Typical level", f"{pm25_hours:.1f}% of hours",
+         f"PM2.5 gives the highest sub-index (ozone in {ozone_hours:.1f}% of hours)", where=col1)
     card("Daily peak", f"{ozone_peak_days} of {len(daily)} days",
          f"ozone sets the daily peak ({ozone_peak_days / len(daily) * 100:.1f}% of days)", tone="mid", where=col2)
     card("Very Unhealthy days", f"{ozone_very_unhealthy} of {len(very_unhealthy_days)}",
          "Very Unhealthy days with ozone at the peak", tone="dark", where=col3)
-
-    share = (hourly["dominant"].value_counts(normalize=True) * 100).sort_values()   # largest bar at the top
-    names = [POLLUTANT_LABEL.get(code, code) for code in share.index]
-    fig, ax = plt.subplots(figsize=(9, 0.45 * len(share) + 1.0))
-    ax.barh(names, share.values, color=NAVY, height=0.6)
-    for i, value in enumerate(share.values):
-        ax.text(value, i, f" {value:.1f}%", va="center", fontsize=9)
-    ax.set_xlim(0, 100)
-    ax.grid(axis="y", visible=False)
-    ax.set_xlabel("Share of hours (%)")
-    ax.set_title("Pollutant that sets the hourly API (share of all hours)", loc="left")
-    fig.tight_layout()
-    show_fig(fig)
     st.caption("The API of an hour is the highest of the pollutant sub-indices, so the pollutant with that "
                "sub-index 'sets' the API. Ozone forms in hot, sunny afternoons, which is why it sets most daily peaks.")
 
 
-# =============================================================================== page 4: back-test
-with tabs[3]:
+# =============================================================================== page 3: back-test
+with tabs[2]:
     if test_pred is None:
         st.info("The back-test needs test_predictions.csv from the modelling team (data/model_results/).")
     else:
@@ -526,14 +506,28 @@ with tabs[3]:
         default_index = 0
         if DEFAULT_MODEL in choices:
             default_index = choices.index(DEFAULT_MODEL)
-        col1, col2 = st.columns([1, 2])
+        # choose the model, then the day, then the hour. The day slider has one step per day, so it stays on
+        # the last day once it gets there; the hour slider then picks the hour within that day.
+        times = test_pred["time"]
+        day_of = times.dt.strftime("%a %d %b")              # for example "Wed 04 Nov"
+        day_labels = list(dict.fromkeys(day_of))            # the test days, in time order
+        worst_time = times[test_pred["actual"].idxmax()]    # start at the most polluted forecast hour
+        col1, col2, col3 = st.columns([1, 2, 2])
         model = col1.selectbox("Model", choices, index=default_index)
-        labels = test_pred["time"].dt.strftime("%a %d %b %H:%M").tolist()
-        worst_row = int(test_pred["actual"].idxmax())       # start at the most polluted forecast hour
-        pick = col2.select_slider("Forecast made at", options=labels, value=labels[worst_row])
+        pick_day = col2.select_slider("Day", options=day_labels, value=f"{worst_time:%a %d %b}")
+        hours_that_day = times[day_of == pick_day].dt.strftime("%H:%M").tolist()
+        # start at the hour of the most polluted forecast (18:00), or at the first hour if that day has no 18:00
+        default_hour = f"{worst_time:%H:%M}"
+        if default_hour not in hours_that_day:
+            default_hour = hours_that_day[0]
+        pick_hour = col3.select_slider("Hour the forecast was made", options=hours_that_day, value=default_hour)
 
-        row = test_pred.iloc[labels.index(pick)]
+        row = test_pred[(day_of == pick_day) & (times.dt.strftime("%H:%M") == pick_hour)].iloc[0]
         made_at = row["time"]
+        window_start = made_at + pd.Timedelta(hours=1)
+        window_end = made_at + pd.Timedelta(hours=24)
+        st.caption(f"Forecast made at {made_at:%a %d %b %H:%M}. It covers the next 24 hours: "
+                   f"{window_start:%a %d %b %H:%M} – {window_end:%a %d %b %H:%M}.")
         actual = float(row["actual"])
         predicted = float(row[model])
         baseline_value = None
@@ -553,8 +547,6 @@ with tabs[3]:
         # chart: 24 hours before the forecast, the forecast line, and what happened in the next 24 hours
         before = hourly[(hourly["time"] > made_at - pd.Timedelta(hours=24)) & (hourly["time"] <= made_at)]
         after = hourly[(hourly["time"] > made_at) & (hourly["time"] <= made_at + pd.Timedelta(hours=24))]
-        window_start = made_at + pd.Timedelta(hours=1)
-        window_end = made_at + pd.Timedelta(hours=24)
         fig, ax = plt.subplots(figsize=(11, 3.8))
         category_bands(ax)
         ax.axvspan(window_start, window_end, color=STYLE["primary"], alpha=0.05, lw=0)
@@ -593,21 +585,21 @@ with tabs[3]:
                  f"{model} alert **{alert_text}** → {verdict}.")
 
 
-# =============================================================================== page 5: weather
+# =============================================================================== page 4: weather
 def pearson(a, b):
     """Pearson correlation r of two columns (same index), ignoring rows where either is missing."""
     both_present = a.notna() & b.notna()
     return float(np.corrcoef(a[both_present], b[both_present])[0, 1])
 
 
-with tabs[4]:
+with tabs[3]:
     page_message("Recent history is highly predictive. Weather acts mainly within the day.")
     st.caption(f"Hourly weather from the {WEATHER_SITE}, matched to the air-quality data hour by hour "
                "(Malaysia time).")
     col1, col2 = st.columns(2)
     weather_var = col1.selectbox("Weather variable", list(WEATHER_VARS), format_func=lambda key: WEATHER_VARS[key][0])
     outcome = col2.selectbox("Compare with", list(OUTCOMES), format_func=lambda key: OUTCOMES[key][0])
-    weather_label, weather_unit, daily_rule = WEATHER_VARS[weather_var]
+    weather_label, weather_unit, _daily_rule = WEATHER_VARS[weather_var]
     outcome_label, outcome_unit = OUTCOMES[outcome]
     weather_values = hourly[weather_var]
     outcome_values = hourly[outcome]
@@ -618,27 +610,31 @@ with tabs[4]:
         group_names = [f"No {weather_label.lower()}", f"{weather_label} > 0"]
         how = "dry and wet hours"
     else:
-        bins = pd.qcut(weather_values, 5, duplicates="drop")
-        groups = pd.Series(bins.cat.codes, index=hourly.index)
+        groups = pd.qcut(weather_values, 5, labels=False, duplicates="drop")    # group number 0 ... 4
         if weather_values.max() - weather_values.min() < 30:
             decimals = 1
         else:
             decimals = 0
+        lowest = weather_values.groupby(groups).min()
+        highest = weather_values.groupby(groups).max()
         group_names = []
-        for interval in bins.cat.categories:
-            group_names.append(f"{interval.left:.{decimals}f}–{interval.right:.{decimals}f}")
-        if len(set(group_names)) < len(group_names):     # rounding made two names equal
-            group_names = [f"Group {i + 1}" for i in range(len(group_names))]
+        for low, high in zip(lowest, highest):
+            if round(low, decimals) == round(high, decimals):      # a group with one value, e.g. 100% cloud
+                group_names.append(f"{low:.{decimals}f}")
+            else:
+                group_names.append(f"{low:.{decimals}f}–{high:.{decimals}f}")
         how = f"five equal-sized groups of hours, from the lowest to the highest {weather_label.lower()}"
-    group_means = outcome_values.groupby(groups).mean().reindex(range(len(group_names)))
-    group_sizes = outcome_values.groupby(groups).size().reindex(range(len(group_names)))
+    group_means = outcome_values.groupby(groups).mean()
+    group_sizes = outcome_values.groupby(groups).size()
 
+    tick_labels = []
+    for name, size in zip(group_names, group_sizes.values):
+        tick_labels.append(f"{name}\n({size} hours)")
     fig, ax = plt.subplots(figsize=(9, 3.6))
     ax.bar(range(len(group_means)), group_means.values, color=STYLE["primary"], width=0.6)
     for i in range(len(group_means)):
         ax.text(i, group_means.values[i], f"{group_means.values[i]:.0f}", ha="center", va="bottom", fontsize=9)
-        ax.text(i, 0, f"n={group_sizes.values[i]}", ha="center", va="bottom", fontsize=8, color="white")
-    ax.set_xticks(range(len(group_means)), group_names)
+    ax.set_xticks(range(len(group_means)), tick_labels)
     x_label = weather_label
     if len(group_names) > 2 and weather_unit:
         x_label = f"{weather_label} ({weather_unit})"
@@ -655,27 +651,6 @@ with tabs[4]:
                f"r = {pearson(weather_values, outcome_values):+.2f} (Pearson). These are associations only: weather "
                "and pollution both follow the time of day (for example, afternoons are hotter and also have more "
                "ozone), so a pattern here does not prove that the weather causes it.")
-
-    daily_weather = hourly.groupby("date")[weather_var].agg(daily_rule)
-    if daily_rule == "sum":
-        daily_word = "total"
-    else:
-        daily_word = "mean"
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(11, 5.2), sharex=True, gridspec_kw={"height_ratios": [1.2, 1]})
-    category_bands(ax1)
-    ax1.plot(daily.index, daily["api_max"], color=STYLE["actual"], lw=1.6)
-    ax1.set_ylabel("Daily max API")
-    ax1.set_title("Daily maximum API and daily weather", loc="left")
-    ax2.plot(daily_weather.index, daily_weather.values, color=STYLE["secondary"], lw=1.6)
-    weather_axis_label = f"{weather_label}, daily {daily_word}"
-    if weather_unit:
-        weather_axis_label = f"{weather_label}, daily {daily_word}\n({weather_unit})"
-    ax2.set_ylabel(weather_axis_label)
-    time_axis(ax2, hours=False)
-    fig.tight_layout()
-    show_fig(fig)
-    st.caption(f"Day by day: r = {pearson(daily_weather, daily['api_max']):+.2f} between the daily maximum API "
-               f"and the daily {daily_word} {weather_label.lower()} ({len(daily)} days).")
 
     # all weather variables at once: hour by hour (three outcomes) and day by day (daily maximum API)
     st.subheader("Hour by hour vs day by day")
@@ -696,14 +671,14 @@ with tabs[4]:
                f"r = {lag1:.2f}.")
 
 
-# =============================================================================== page 6: model performance
+# =============================================================================== page 5: model performance
 METRIC_LABELS = {
     "MAE": "MAE (lower is better)",
     "RMSE": "RMSE (lower is better)",
     "R2": "R² (higher is better)",
 }
 
-with tabs[5]:
+with tabs[4]:
     page_message("Recent pollution and ozone history drive the forecast. High-API detection remains limited.")
     if comparison is None:
         st.info("Model results from the modelling team are not available yet.")
@@ -733,16 +708,6 @@ with tabs[5]:
                        f"{model_rows['RMSE'].min():.1f}–{model_rows['RMSE'].max():.1f}.")
 
         st.subheader("Model comparison on the test period")
-        table_to_show = comparison.copy()
-        kinds = []
-        for name in comparison["Model"]:
-            if is_baseline(name):
-                kinds.append("Baseline")
-            else:
-                kinds.append("Model")
-        table_to_show.insert(1, "Type", kinds)
-        st.dataframe(table_to_show.round(3), hide_index=True, use_container_width=True)
-
         metrics = [metric for metric in METRIC_LABELS if metric in comparison.columns]
         pick_metric = st.selectbox("Compare models by", metrics, format_func=lambda metric: METRIC_LABELS[metric])
         bar_colours = [colours.get(name, STYLE["primary"]) for name in comparison["Model"]]
@@ -896,7 +861,7 @@ with tabs[5]:
                        "API history inputs. Importance shows what a model relies on, not cause and effect.")
 
 
-# =============================================================================== page 7: health guide & data
+# =============================================================================== page 6: health guide & data
 def hits_text(name):
     """'19 of 76 high-API hours caught, 2 false alerts' for one model, or '' if the check file has no row for it."""
     if high_api is None:
@@ -909,7 +874,7 @@ def hits_text(name):
             f"{int(row['False_alerts'])} false alerts")
 
 
-with tabs[6]:
+with tabs[5]:
     st.subheader("DOE API categories and what to do")
     lower = 0
     for upper, label, colour, advice in CATEGORIES:

@@ -6,7 +6,7 @@ Every feature uses only hour t and earlier, so a forecast made at hour t never s
 Input: an hourly table (one row per hour, consecutive, sorted by time) with REQUIRED_COLUMNS,
 as in 01_Data_Preprocessing/hourly_api_weather_v2.csv.
 
-M3's R script (updated 22 Dec 2026) builds the same 29 features, so one function serves both models:
+M3's R script builds the same 29 features, so one function serves both models:
 the XGBoost model file reproduces all 447 of M3's test predictions with these features.
 """
 import numpy as np

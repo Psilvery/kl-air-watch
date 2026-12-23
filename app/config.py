@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "data"
 
-# Team dataset (M1, v2): 2,280 hours, air quality + constructed API + weather, Malaysia time
+# Team dataset (M1): 2,280 hours, air quality + constructed API + weather, Malaysia time
 HOURLY_FILE = DATA_DIR / "hourly_api_weather_v2.csv"
 # Example input for the upload feature: last 48 hours of HOURLY_FILE, model columns only
 SAMPLE_INPUT_FILE = DATA_DIR / "sample_input_last48h.csv"
