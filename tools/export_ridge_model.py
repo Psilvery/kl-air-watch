@@ -72,7 +72,7 @@ pred = model.predict(X_test)
 
 # ---- check against M2's delivered predictions (same test hours, same model) --------------
 m2 = pd.read_csv(M2_PREDICTIONS)
-# all times are Malaysia times; an earlier M3 file marked them with a wrong "Z" (UTC), so any "T"/"Z" is removed
+# all times are Malaysia times; any "T" or "Z" in the text is removed first, so both spellings read the same
 m2["time"] = pd.to_datetime(m2["time"].astype(str).str.replace("Z", "").str.replace("T", " "))
 ours = pd.DataFrame({"time": t_test.to_numpy(), "pred": pred})
 check = ours.merge(m2[["time", "Ridge"]], on="time")

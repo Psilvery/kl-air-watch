@@ -1,6 +1,6 @@
 # Libraries the app needs at run time (Streamlit Cloud installs these).
 # Both models are stored as JSON and evaluated in plain Python, so scikit-learn and xgboost are NOT needed.
-# tools/export_ridge_model.py additionally needs scikit-learn (see 05_Reproducibility/requirements.txt).
+# tools/export_ridge_model.py also needs scikit-learn (not needed to run the app).
 streamlit>=1.40
 pandas>=2.2
 numpy>=1.26

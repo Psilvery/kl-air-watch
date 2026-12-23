@@ -1,35 +1,92 @@
-# Model results
+# KL Air Watch — WQD7001 GA2 data product (Group 7)
 
-Test-period results from the modelling team. The Back-test and Model performance pages read these files;
-if one is missing, the page shows a short notice instead.
+Streamlit web app for the Air Pollutant Index (API) in central Kuala Lumpur
+(Open-Meteo CAMS grid cell 3.10°N, 101.70°E).
 
-Each file is an exact copy of a modelling output, saved under a fixed name
-(source paths are in the project's `03_Model_Building` folder):
+- **Study data:** the team dataset `hourly_api_weather_v2.csv` (air quality + constructed API + weather,
+  2,280 hours, 3 Aug – 5 Nov 2026 MYT). Pages 2–6 use it.
+- **Live data:** when the app is opened, the first page downloads the last 31 days from the same two
+  Open-Meteo services (at most once an hour) and rebuilds the API with the same DOE formulas. Nobody has
+  to run a script for the forecast to stay up to date.
+- **Forecast target (team definition):** at each hour t, the highest API in the next 24 hours (t+1 … t+24).
+- **Models:** Ridge regression (M2) is the main model because it had the lowest error in training-period
+  cross-validation. XGBoost (M3) is the high-pollution alert model. In 76 test hours the next 24 hours went
+  above API 200; XGBoost caught 19 of them with 2 false alerts, and Ridge caught 1. The persistence baseline (highest API in the
+  past 24 hours) is shown for comparison. Both model files are JSON. They were checked against the modelling
+  team's 447 test predictions (max difference 5.7e-14 for Ridge and 1.1e-04 for XGBoost).
 
-| File | Source | Content |
-|---|---|---|
-| `model_comparison.csv` | `M3/m3_outputs_v4/M3_model_comparison.csv` | Test MAE, RMSE and R² of OLS, Ridge, Lasso, Random Forest, XGBoost and the persistence baseline |
-| `test_predictions.csv` | `M3/m3_outputs_v4/M3_test_predictions.csv` | Actual value and every model's forecast for each of the 447 test hours |
-| `high_api_check.csv` | `M3/m3_outputs_v4/M3_high_api_check.csv` | The 76 test hours whose next 24 hours went above API 200: hits, false alerts and errors |
-| `model_selection.csv` | `M3/m3_outputs_v4/M3_model_selection.csv` | Training-period cross-validation RMSE and rank, next to the test scores |
-| `feature_importance.csv` | `M3/m3_outputs_v4/M3_feature_importance.csv` | Random Forest and XGBoost feature importance |
-| `ridge_coefficients.csv` | `M2/m2_outputs_v2/M2-ridge_coefficients.csv` | Standardised Ridge coefficients |
+## Run locally
+```bash
+pip install -r requirements.txt
+streamlit run app/app.py
+```
+Forecast from the latest data in the terminal (same code as page 1):
+```bash
+python tools/forecast_tomorrow.py          # add --save to keep the tables in forecast_log/
+```
 
-## Definitions
-- Target: at each hour t, the highest API from t+1 to t+24.
-- Persistence baseline: the highest API in the 24 hours up to and including t.
-- Test set: the last 447 forecast hours in time order (17 Oct 2026 09:00 – 4 Nov 2026 23:00, Malaysia time),
-  after a 24-hour gap from the training period.
-- Model choice: 4-fold time-series cross-validation (24-hour gap) on the training period. Ridge has the
-  lowest CV RMSE, so it is the main model; the test set is only used for the final check.
+## Structure
+```
+04_Data_Product/
+├── app/
+│   ├── app.py          # 6 pages and all charts (one block of code per page)
+│   ├── config.py       # paths, model files, live-data settings, DOE categories, colours, labels
+│   ├── data_loader.py  # load hourly data, daily summary
+│   ├── live_data.py    # download the latest Open-Meteo data and build the same hourly table
+│   ├── api_calc.py     # DOE APIMS sub-indices and API (same formulas as M1's build_dataset.py)
+│   ├── features.py     # the 29 model features (same code as the M2 notebook; M3's R script matches it)
+│   ├── predictor.py    # Ridge, XGBoost and persistence forecasts; day-by-day check of past forecasts
+│   └── results.py      # read test-period results from data/model_results/
+├── data/
+│   ├── hourly_api_weather_v2.csv     # team dataset (copy of 01_Data_Preprocessing output, unchanged)
+│   ├── sample_input_last48h.csv      # example input for the upload feature
+│   └── model_results/                # test-period results from the modelling team (see its README)
+├── models/
+│   ├── M2_ridge_v2.json              # Ridge: coefficients, scaling, test scores
+│   └── M3_xgb_final.json             # XGBoost: M3's own model file (100 trees)
+├── tools/
+│   ├── export_ridge_model.py         # rebuilds the Ridge file from the data and checks it against M2
+│   └── forecast_tomorrow.py          # command-line version of page 1
+├── .streamlit/config.toml            # theme
+└── requirements.txt
+```
 
-## Columns
-- `model_comparison.csv`: `Model, MAE, RMSE, R2`. A model whose name contains "Persistence" or "baseline"
-  is treated as the baseline (grey in the charts).
-- `test_predictions.csv`: `time` (forecast hour t, Malaysia time), `actual` (highest API from t+1 to t+24),
-  then one column per model.
-- `high_api_check.csv`: `Model, MAE_when_actual_over_200, Mean_error_when_actual_over_200,
-  High_cases_caught, High_cases, False_alerts`.
-- `model_selection.csv`: `Model, CV_RMSE, CV_Rank, Test_MAE, Test_RMSE, Test_R2` (later columns are not used).
-- `feature_importance.csv`: `feature, rf_importance` (Random Forest), `xgb_gain` (XGBoost).
-- `ridge_coefficients.csv`: feature name and standardised coefficient (the app reads the first two columns).
+## Pages
+1. Next 24 hours (live data): highest API expected (Ridge), DOE category, likely range and health advice.
+   All three models are shown side by side, with a warning above API 200. Below, the forecasts made at
+   23:00 each evening are compared with the next day's actual highest API, with each model's average
+   error, and advice on when to plan outdoor activity. You can also upload your own data.
+2. Air quality, Aug–Nov (the study period): how many of the 95 days reached Unhealthy or above (82),
+   the worst day, daily max and mean coloured by DOE category, days per category; a typical day
+   (cleanest and riskiest hours, 64% of daily peaks between 15:00 and 19:00); which pollutant sets
+   the typical level (PM2.5) and the daily peak (ozone)
+3. Back-test: pick a day and an hour in the held-out test period and replay that forecast against
+   what happened in the next 24 hours (all 5 models)
+4. Weather: pollution by weather condition and Pearson r hour by hour and day by day
+5. Model performance: how the main model was chosen (CV), test scores, forecast vs actual,
+   high-pollution check (hits / 76, false alerts, high-API MAE), Ridge coefficients,
+   Random Forest / XGBoost feature importance
+6. Health guide & data: DOE categories and advice, data sources, which model to use for what
+   (Ridge for the general trend, XGBoost for alerts), limitations
+
+The colours follow the team's EDA slides (navy, blue-grey cards). The DOE categories use the official
+APIMS colours (blue, green, yellow, orange, red), always together with the category name.
+
+## Rebuild the Ridge model file
+```bash
+pip install scikit-learn
+python tools/export_ridge_model.py
+```
+The script stops with an error if the exported model does not reproduce M2's test predictions.
+The XGBoost file is M3's `xgb_final.json`, copied unchanged.
+
+## Deploy (Streamlit Community Cloud)
+Push this folder to a public GitHub repository → https://share.streamlit.io → Create app →
+select the repository, branch `main`, main file `app/app.py` → Deploy.
+
+## Data and limitations
+Open-Meteo Air Quality API (CAMS) and Open-Meteo weather data, CC BY 4.0. The API is reconstructed with
+the DOE APIMS sub-index formulas: an API-like index from modelled concentrations, not official DOE readings.
+The models are not retrained on live data. In December 2026 the air was much cleaner than in
+August–November: over 14–20 December both models forecast about 47–49 API points too high on average,
+while persistence was off by about 6. The app shows this record on page 1 and warns users when it happens.
