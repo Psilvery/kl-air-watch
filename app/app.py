@@ -39,7 +39,13 @@ st.set_page_config(page_title="KL Air Watch", page_icon="🌫️", layout="wide"
 st.markdown(
     f"<style>h1 {{color:{NAVY} !important; font-style:italic !important; font-weight:800 !important;}} "
     f"h2, h3 {{color:{NAVY} !important;}} "
-    f"[data-testid='stMetricValue'] {{color:{NAVY} !important;}}</style>",
+    f"[data-testid='stMetricValue'] {{color:{NAVY} !important;}} "
+    # limit the page width, so that the charts shrink together with the text when the browser is zoomed out
+    f".block-container, [data-testid='stMainBlockContainer'] {{max-width:1200px !important;}} "
+    # a box around every number, so that the figures stand out
+    f"[data-testid='stMetric'] {{background:#F4F8FA; border:1px solid #C9D6DE; border-radius:10px; "
+    f"padding:12px 16px;}} "
+    f"[data-testid='stMetric'] label, [data-testid='stMetric'] label p {{color:{TEXT} !important;}}</style>",
     unsafe_allow_html=True)
 plt.rcParams.update({
     "font.family": STYLE["font"],
@@ -207,11 +213,36 @@ ROLES = {
 }
 
 
+def model_scale(forecast):
+    """DOE colour scale with one marker per forecast, so that disagreement between the models is visible."""
+    html, lower = "<div style='display:flex;border-radius:8px;overflow:hidden'>", 0
+    for upper, label, colour, _advice in CATEGORIES[:4]:
+        html += (f"<div style='flex:{upper - lower};background:linear-gradient({colour}66, {colour}66) #FFFFFF;"
+                 f"color:{TEXT};text-align:center;padding:6px 0;font-size:0.8rem'>{label}</div>")
+        lower = upper
+    html += "</div>"
+    for name, value in sorted(forecast["forecasts"].items(), key=lambda item: item[1]):
+        position = min(max(value / lower * 100, 0), 100)
+        # the middle of the triangle sits exactly on the value; near the right end the text goes to the left
+        if position <= 70:
+            side, offset, parts = "left", position, ("▲", f"{name} {value:.0f}")
+        else:
+            side, offset, parts = "right", 100 - position, (f"{name} {value:.0f}", "▲")
+        spans = "".join(f"<span style='display:inline-block;{'width:1em;text-align:center;' if p == '▲' else ''}'>"
+                        f"{p}</span>" for p in parts)
+        html += (f"<div style='position:relative;height:1.5rem'><span style='position:absolute;"
+                 f"{side}:calc({offset:.1f}% - 0.5em);white-space:nowrap;font-size:0.9rem'>{spans}</span></div>")
+    st.markdown(html, unsafe_allow_html=True)
+
+
 def show_forecast(forecast, title):
     """Headline number (main model), its DOE category, the likely range and the health advice."""
     main_value = forecast["main"]
     label, colour, advice = category_of(main_value)
-    window = f"{forecast['window_start']:%a %d %b %H:%M} – {forecast['window_end']:%a %d %b %H:%M}"
+    window = (
+        f"{forecast['window_start']:%a %d %b %H:%M} –"
+        f" {forecast['window_end']:%a %d %b %H:%M}"
+    )
 
     col1, col2, col3 = st.columns(3)
     col1.metric(title, f"{main_value:.0f}")
@@ -221,8 +252,12 @@ def show_forecast(forecast, title):
         low = max(forecast["interval"][0], 0)
         high = forecast["interval"][1]
         col3.metric("Likely range", f"{low:.0f} – {high:.0f}")
-        col3.caption("80% of test-period forecasts were this close to the actual value")
+        col3.caption(
+            "80% of test-period forecasts were this close to the actual value. This"
+            " may not hold in other seasons."
+        )
     status_box(label, colour, advice)
+    model_scale(forecast)
 
     # red warning when the main model or the alert model expects Very Unhealthy air
     warn = main_value > HIGH_API_THRESHOLD
@@ -230,7 +265,10 @@ def show_forecast(forecast, title):
     if alert_value is not None and alert_value > HIGH_API_THRESHOLD:
         warn = True
     if warn:
-        st.error(f"Warning: Very Unhealthy air (API above {HIGH_API_THRESHOLD}) is possible in the next 24 hours.")
+        st.error(
+            f"Warning: Very Unhealthy air (API above {HIGH_API_THRESHOLD}) is"
+            " possible in the next 24 hours."
+        )
 
 
 def forecast_table(forecast):
@@ -264,7 +302,7 @@ def recent_record_warning(check, forecast):
         reason = "the air has been more polluted than the models expected from the August–November 2026 data"
     st.warning(f"Recent record (below): over the last {len(recent_days)} days the main model was off by "
                f"{main_mae:.0f} API points on average ({direction}), while the persistence baseline was off by "
-               f"{base_mae:.0f}. Most likely {reason}. For now, the persistence value "
+               f"{base_mae:.0f}. Possibly {reason}. For now, the persistence value "
                f"({forecast['forecasts'][BASE]:.0f}) is the better guide.")
 
 
@@ -282,13 +320,29 @@ with tabs[0]:
             forecast = predictor.forecast_next_24h(live_table)   # fails if the last 25 hours are incomplete
             table = live_table
             st.caption(f"Live data up to {table['time'].max():%a %d %b %Y %H:%M} (Malaysia time). The app "
-                       "downloads new data by itself when it is opened (at most once an hour), so the forecast "
-                       "is updated every day.")
+                       "downloads new data when it is opened (at most once an hour).")
+            now_myt = pd.Timestamp.now(tz="UTC").tz_localize(None) + pd.Timedelta(hours=8)
+            if now_myt - table["time"].max() > pd.Timedelta(hours=3):
+                st.warning("The latest complete data are more than 3 hours old.")
         except Exception as error:  # noqa: BLE001 - any download or data problem: use the study data
             st.warning(f"Could not use the latest data ({type(error).__name__}). Showing the study period instead.")
     if forecast is None:
         forecast = predictor.forecast_next_24h(table)
     check = predictor.daily_check(table)
+
+    # what the air is like in the latest hour of the data
+    now = table.iloc[-1]
+    st.markdown(f"**Latest hour in the data: {now['time']:%a %d %b %H:%M}**")
+    now_cols = st.columns(5)
+    now_cols[0].metric("API", f"{now['api']:.0f}")
+    now_cols[1].metric("Main pollutant", POLLUTANT_LABEL.get(now["dominant"], now["dominant"]))
+    now_cols[2].metric("Temperature", f"{now['temp']:.0f} °C")
+    now_cols[3].metric("Humidity", f"{now['rh']:.0f}%")
+    now_cols[4].metric("Wind", f"{now['wind']:.0f} km/h")
+    st.caption(
+        "Current conditions from the latest hour of data (weather is shown as"
+        " context and model input — the forecast below is for API only)."
+    )
 
     show_forecast(forecast, "Highest API expected in the next 24 hours")
     recent_record_warning(check, forecast)       # right under the category card
@@ -342,7 +396,8 @@ with tabs[0]:
                        f"{mean_absolute_error(check[name], check['actual']):.1f}")
         note = (f"Each forecast was made at 23:00 the evening before, from the data up to that hour only. Average "
                 f"error = the average gap between the forecast and the day's actual highest API, over all "
-                f"{len(check)} days in the chart.")
+                f"{len(check)} days in the chart. Forecasts are recomputed from the currently downloaded data, "
+                "not saved at the time they were made.")
         if len(check) > 7:
             note += (" The yellow note near the top of the page (shown only when the main model is doing worse "
                      "than the baseline) uses the last 7 days only, so its numbers differ.")
@@ -463,7 +518,7 @@ with tabs[1]:
     riskiest_hours = profile["mean"].nlargest(3).index
     share_15_19, most_common_hour = peak_timing(daily)
     col1, col2, col3 = st.columns(3)
-    card("Cleanest hours on average", hours_text(cleanest_hours), "lowest average API: the best time to be outside",
+    card("Cleanest hours on average", hours_text(cleanest_hours), "lowest average API of the day",
          where=col1)
     card("Highest-risk hours on average", hours_text(riskiest_hours), "highest average API", tone="mid", where=col2)
     card("Peak timing", f"{share_15_19:.1f}% of peaks, 15:00–19:00",
@@ -501,7 +556,8 @@ with tabs[2]:
                 choices.append(name)
         st.caption(f"Replay a forecast from the test period ({test_pred['time'].min():%d %b %H:%M} – "
                    f"{test_pred['time'].max():%d %b %Y %H:%M}). The models were trained on earlier hours only, "
-                   "so these are genuine out-of-sample forecasts.")
+                   "so these are genuine out-of-sample forecasts. The air-quality file was downloaded on "
+                   "02 Nov 2026, so the values after that time are Open-Meteo forecasts, not observations.")
 
         default_index = 0
         if DEFAULT_MODEL in choices:
@@ -905,7 +961,8 @@ with tabs[5]:
 - **Forecast target:** the highest API in the next 24 hours, made every hour.{model_line}
 - **Forecast models in the app:** Ridge regression is the main model (lowest cross-validation error).
   XGBoost is shown as the high-pollution alert model because, of the five models, it caught the most of the
-  worst hours in the test period. Both use the same 29 inputs, computed from the last 25 hours. The
+  worst hours in the test period. This choice was made after seeing the test results, so it still needs
+  checking on new data. Both use the same 29 inputs, computed from the last 25 hours. The
   persistence baseline is simply the highest API of the past 24 hours.
 - **Live data:** the first page downloads the last {LIVE_PAST_DAYS} days from the same two Open-Meteo services
   (air quality and weather at {LIVE_LATITUDE:.2f}°N, {LIVE_LONGITUDE:.2f}°E) when the app is opened, at most once an
@@ -939,6 +996,8 @@ with tabs[5]:
             periods.append(f"{start:%d %b %H:%M} – {end:%d %b %H:%M}")
         points.append(f"The {n_high} high-API test hours come from only {len(periods)} pollution events "
                       f"({'; '.join(periods)}), so the alert results rest on very few episodes.")
+    points.append("The air-quality file was downloaded on 02 Nov 2026, so the values for the last days of the "
+                  "study period are Open-Meteo forecasts.")
     points.append("Official readings and more pollution episodes are needed before the forecast could be used "
                   "operationally.")
     numbered = []

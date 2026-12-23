@@ -103,7 +103,7 @@ def forecast_next_24h(table, as_of=None):
 
     forecasts = all_forecasts(table, [issued_at]).iloc[0]
     model_forecasts = forecasts.drop(BASELINE)
-    if model_forecasts.isna().any():
+    if forecasts.isna().any():
         raise ValueError("not enough history: the models need 25 consecutive hours up to the forecast hour")
 
     # main number: Ridge if its model file is there, otherwise the baseline
