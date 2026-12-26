@@ -1,7 +1,7 @@
 # Model results
 
-Test-period results from the modelling team. The Back-test and Model performance pages read these files;
-if one is missing, the page shows a short notice instead.
+Test-period results from the modelling team, used by the Back-test and Model performance pages.
+The app needs all six files; if one is missing, it names the file instead of opening the pages.
 
 Each file is an exact copy of a modelling output, saved under a fixed name
 (source paths are in the project's `03_Model_Building` folder):
@@ -24,8 +24,8 @@ Each file is an exact copy of a modelling output, saved under a fixed name
   lowest CV RMSE, so it is the main model; the test set is only used for the final check.
 
 ## Columns
-- `model_comparison.csv`: `Model, MAE, RMSE, R2`. A model whose name contains "Persistence" or "baseline"
-  is treated as the baseline (grey in the charts).
+- `model_comparison.csv`: `Model, MAE, RMSE, R2`. The app finds the models by name: `Ridge`, `XGBoost`,
+  `OLS`, `Lasso`, `Random Forest` and `Persistence (baseline)`. Keep these names in every file.
 - `test_predictions.csv`: `time` (forecast hour t, Malaysia time), `actual` (highest API from t+1 to t+24),
   then one column per model.
 - `high_api_check.csv`: `Model, MAE_when_actual_over_200, Mean_error_when_actual_over_200,

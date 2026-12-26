@@ -1,9 +1,8 @@
 """
-DOE APIMS sub-indices and hourly API, copied from 01_Data_Preprocessing/01_data_prep_eda.py (M1),
-so that live data are turned into API exactly like the training data.
+DOE APIMS sub-indices and hourly API, copied from 01_Data_Preprocessing/01_data_prep_eda.py (M1).
 
 Input: hourly table with a time_utc column and pm25, pm10, co, no2, so2, o3 in µg/m³ (Open-Meteo units).
-Rules (unchanged from M1):
+Rules (from M1):
   - PM2.5 / PM10: 24-hour rolling mean (at least 18 hours); CO / O3: 8-hour rolling mean (at least 6)
   - SO2 / NO2: 1-hour values; gases converted to ppm at 25 °C, 1 atm: ppm = µg/m³ × 24.45 / MW / 1000
   - O3 sub-index = larger of the 8-hour and the 1-hour index (1-hour only from 0.125 ppm)
@@ -52,7 +51,6 @@ def sub_index(x: pd.Series, table: list) -> pd.Series:
 
 
 def add_api(df: pd.DataFrame) -> pd.DataFrame:
-    """Return a copy of df with the six sub-indices, the hourly API and the dominant pollutant."""
     d = df.set_index("time_utc")
     pm25_24h = d["pm25"].rolling("24h", min_periods=18).mean()
     pm10_24h = d["pm10"].rolling("24h", min_periods=18).mean()

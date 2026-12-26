@@ -1,9 +1,9 @@
 """
 Download the latest hourly data from Open-Meteo and build the same table as hourly_api_weather_v2.csv.
 
-The app calls get_latest() when it is opened and keeps the result for one hour, so the forecast
-updates itself every day without anyone running a script.
-Same sources as the study data: air quality from the Air Quality API (CAMS) and weather from the
+The app calls get_latest() when it is opened and keeps the result for one hour, so the forecast stays
+up to date without anyone running a script.
+The sources match the study data: air quality from the Air Quality API (CAMS) and weather from the
 Forecast API (the live version of the Historical Forecast data used for training), both at 3.10°N, 101.70°E.
 """
 import pandas as pd
@@ -23,24 +23,27 @@ WEATHER_VARIABLES = {"temperature_2m": "temp", "relative_humidity_2m": "rh", "pr
                      "visibility": "vis"}
 
 
-def download(url, variables, past_days=LIVE_PAST_DAYS):
-    """One request to Open-Meteo; returns the JSON answer."""
-    params = {"latitude": LIVE_LATITUDE, "longitude": LIVE_LONGITUDE, "hourly": ",".join(variables),
-              "past_days": past_days, "forecast_days": 1, "timezone": "GMT"}
-    response = requests.get(url, params=params, timeout=30)
-    response.raise_for_status()
+def download(url, variables):
+    params = {
+        "latitude": LIVE_LATITUDE,
+        "longitude": LIVE_LONGITUDE,
+        "hourly": ",".join(variables),
+        "past_days": LIVE_PAST_DAYS,
+        "forecast_days": 1,             # also the hours of today
+        "timezone": "GMT",
+    }
+    response = requests.get(url, params=params, timeout=10)
+    response.raise_for_status()         # an error answer from the server stops here
     return response.json()
 
 
 def to_table(data, variables):
-    """Open-Meteo JSON -> table with time_utc and our column names."""
-    table = pd.DataFrame(data["hourly"]).rename(columns=variables)
-    table["time_utc"] = pd.to_datetime(table.pop("time"))
+    table = pd.DataFrame(data["hourly"]).rename(columns=variables).rename(columns={"time": "time_utc"})
+    table["time_utc"] = pd.to_datetime(table["time_utc"])
     return table
 
 
 def build_table(air_json, weather_json, now_utc):
-    """Join air quality and weather, keep hours up to now, add API and Malaysia time."""
     air = to_table(air_json, AIR_VARIABLES)
     weather = to_table(weather_json, WEATHER_VARIABLES)
     table = air.merge(weather, on="time_utc")
@@ -67,7 +70,6 @@ def build_table(air_json, weather_json, now_utc):
 
 
 def get_latest():
-    """Download the last LIVE_PAST_DAYS days up to the current hour."""
     air = download(AIR_URL, AIR_VARIABLES)
     weather = download(WEATHER_URL, WEATHER_VARIABLES)
     now_utc = pd.Timestamp.now(tz="UTC").floor("h").tz_localize(None)
